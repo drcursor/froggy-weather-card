@@ -33,7 +33,7 @@
 // software_fps: 30           (without WebGL: frame rate cap)
 // debug: false               (frame rates, dropped frames and codec support, top right)
 
-const CARD_VERSION = "1.1.3";
+const CARD_VERSION = "1.1.4";
 const BASE = new URL(".", import.meta.url).href;
 // The card's own ?v=, passed on so a new version also reloads the runtime scripts.
 const VERSION = new URL(import.meta.url).search;
@@ -408,6 +408,14 @@ class FroggyCard extends HTMLElement {
     if (this._config.debug) this._startDebug();
     if (this._config.video === "always" || (this._config.video === "auto" && !hasWebGL())) this._startVideo();
     else this._start();
+    // disconnectedCallback clears _replay; if detached during the pause between plays, restart it.
+    if (this._videoMode) {
+      if (this._waiting || (this._video.classList.contains("live") && this._video.ended)) {
+        this._scheduleVideoReplay();
+      }
+    } else if (this._anim && !this._playing) {
+      this._finished();
+    }
   }
 
   disconnectedCallback() {
@@ -599,17 +607,20 @@ class FroggyCard extends HTMLElement {
       v.classList.add("live");
       this._play();
     });
-    v.addEventListener("ended", () => {
-      this._waiting = true;
-      clearTimeout(this._replay);
-      this._replay = setTimeout(() => {
-        this._waiting = false;
-        v.currentTime = 0;
-        this._resume();
-      }, 2500 + Math.random() * 7500);
-    });
+    v.addEventListener("ended", () => this._scheduleVideoReplay());
     v.addEventListener("error", () => this._noVideo(`code ${v.error?.code}`));
     this._showVideo();
+  }
+
+  _scheduleVideoReplay() {
+    this._waiting = true;
+    clearTimeout(this._replay);
+    this._replay = setTimeout(() => {
+      this._waiting = false;
+      if (!this.isConnected) return;
+      this._video.currentTime = 0;
+      this._resume();
+    }, 2500 + Math.random() * 7500);
   }
 
   // Video failed: draw the frog live, or, when that has already failed, keep the still.
@@ -734,7 +745,7 @@ class FroggyCard extends HTMLElement {
     this._playing = false;
     clearTimeout(this._replay);
     this._replay = setTimeout(() => {
-      if (!this._anim) return;
+      if (!this._anim || !this.isConnected) return;
       this._anim.reset();
       this._playing = true;
       this._loop();
